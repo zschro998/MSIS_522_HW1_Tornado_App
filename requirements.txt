@@ -7,4 +7,3 @@ streamlit
 matplotlib
 seaborn
 plotly
-tensorflow

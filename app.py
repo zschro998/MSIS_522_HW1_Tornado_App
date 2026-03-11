@@ -22,6 +22,16 @@ import shap
 
 warnings.filterwarnings("ignore")
 
+
+def _nn_forward(X, nn_weights):
+    """Pure-numpy forward pass for the saved MLP weights."""
+    h = np.array(X)
+    for i, (W, b) in enumerate(nn_weights):
+        h = h @ W + b
+        if i < len(nn_weights) - 1:
+            h = np.maximum(0, h)
+    return h.flatten()
+
 # ---------------------------------------------------------------------------
 # CONFIG
 # ---------------------------------------------------------------------------
@@ -841,8 +851,12 @@ with tab4:
             columns=feature_names,
         )
 
-    pred_raw = trained_models[pred_model_name].predict(input_df)
-    prediction = float(np.ravel(pred_raw)[0])
+    pred_raw = trained_models[pred_model_name]
+    if pred_model_name == "Neural Network":
+        nn_w = pred_raw["nn_weights"]
+        prediction = float(_nn_forward(input_df.values, nn_w)[0])
+    else:
+        prediction = float(np.ravel(pred_raw.predict(input_df))[0])
     prediction = np.clip(prediction, 0, 5)
 
     with result_col:
@@ -897,6 +911,7 @@ with tab4:
                     feature_names=feature_names,
                 )
             elif pred_model_name == "Neural Network":
+                nn_w = trained_models[pred_model_name]["nn_weights"]
                 scaler_obj = scalers[pred_model_name]
                 raw_input_df = pd.DataFrame([input_dict])[feature_names]
                 scaled_input = pd.DataFrame(
@@ -904,7 +919,7 @@ with tab4:
                 nn_bg = X.sample(n=min(100, len(X)), random_state=42)
                 nn_bg_scaled = pd.DataFrame(
                     scaler_obj.transform(nn_bg), columns=feature_names)
-                nn_predict_fn = lambda x: trained_models[pred_model_name].predict(x, verbose=0).flatten()
+                nn_predict_fn = lambda x: _nn_forward(x, nn_w)
                 explainer = shap.KernelExplainer(nn_predict_fn, nn_bg_scaled)
                 sv_single = explainer.shap_values(scaled_input, nsamples=100)
                 exp = shap.Explanation(

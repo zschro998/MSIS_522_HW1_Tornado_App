@@ -234,13 +234,30 @@ def train_evaluate(X, y, feature_names):
         "y_test": np.array(y_test_all), "y_pred": np.array(y_pred_all),
         "nn_history": {k: [float(v) for v in vals] for k, vals in history.history.items()},
     }
-    trained_models[name] = nn_full
+
+    # Extract weights as numpy arrays so the app doesn't need TensorFlow
+    nn_weights = []
+    for layer in nn_full.layers:
+        w = layer.get_weights()
+        if w:  # skip Input layer (has no weights)
+            nn_weights.append((w[0].copy(), w[1].copy()))  # (kernel, bias)
+    trained_models[name] = {"nn_weights": nn_weights}
 
     return results, trained_models, scalers
 
 # ---------------------------------------------------------------------------
 # 5. SHAP VALUES
 # ---------------------------------------------------------------------------
+
+def _nn_forward(X, nn_weights):
+    """Pure-numpy forward pass for the saved MLP weights."""
+    h = np.array(X)
+    for i, (W, b) in enumerate(nn_weights):
+        h = h @ W + b
+        if i < len(nn_weights) - 1:   # ReLU on hidden layers only
+            h = np.maximum(0, h)
+    return h.flatten()
+
 
 def compute_shap(trained_models, X, scalers, feature_names):
     shap_results = {}
@@ -259,7 +276,7 @@ def compute_shap(trained_models, X, scalers, feature_names):
             explainer = shap.TreeExplainer(model)
             sv = explainer.shap_values(sample)
         elif name == "Neural Network":
-            # KernelExplainer for Keras (use smaller samples for speed)
+            nn_w = model["nn_weights"]
             nn_bg = X.sample(n=min(100, len(X)), random_state=42)
             nn_bg_scaled = pd.DataFrame(
                 scalers[name].transform(nn_bg),
@@ -270,7 +287,7 @@ def compute_shap(trained_models, X, scalers, feature_names):
                 scalers[name].transform(nn_sample),
                 columns=nn_sample.columns, index=nn_sample.index,
             )
-            predict_fn = lambda x: model.predict(x, verbose=0).flatten()
+            predict_fn = lambda x: _nn_forward(x, nn_w)
             explainer = shap.KernelExplainer(predict_fn, nn_bg_scaled)
             sv = explainer.shap_values(nn_sample_scaled, nsamples=100)
         else:
