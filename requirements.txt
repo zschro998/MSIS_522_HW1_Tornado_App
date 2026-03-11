@@ -3,7 +3,7 @@ numpy
 scikit-learn
 lightgbm
 shap
-streamlit
+streamlit>=1.32.0
 matplotlib
 seaborn
 plotly
